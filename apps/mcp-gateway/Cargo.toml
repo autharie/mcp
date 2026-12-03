@@ -13,7 +13,7 @@ name = "mcp-gateway"
 path = "src/main.rs"
 
 [dependencies]
-autharie-egress = { path = "../../libs/autharie-egress" }
+autharie-egress = { git = "https://github.com/autharie/autharie", rev = "51c360079ca908ce00e1a45fd154d25c77d03fb3" }
 axum = "0.8.8"
 bytes = "1"
 chrono = "0.4.42"
@@ -33,5 +33,5 @@ url = "2.5.8"
 uuid = { version = "1.19.0", features = ["v4"] }
 
 [dev-dependencies]
-autharie-egress = { path = "../../libs/autharie-egress", features = ["test-support"] }
+autharie-egress = { git = "https://github.com/autharie/autharie", rev = "51c360079ca908ce00e1a45fd154d25c77d03fb3", features = ["test-support"] }
 tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread", "net", "time", "sync"] }

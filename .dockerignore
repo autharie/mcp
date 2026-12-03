@@ -1,0 +1,7 @@
+.git
+.github
+target
+**/target
+.env
+*.md
+deploy/local/mcp-gateway.toml

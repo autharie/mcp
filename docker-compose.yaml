@@ -1,0 +1,42 @@
+# The MCP side of a local Autharie, next to the control plane started from
+# github.com/autharie/autharie with `docker compose --profile ferriskey up -d`.
+# It joins that stack's network, so the control plane is `autharie:7777` here.
+# Set AUTHARIE_NETWORK when that checkout is not in a directory named
+# `autharie`: Compose names the network <directory>_autharie.
+
+services:
+  # Private: reached only through the gateway, which authenticates the caller,
+  # asks FerrisKey whether the call is allowed and exchanges the token first.
+  autharie-mcp:
+    build:
+      context: .
+      target: mcp
+    networks:
+      - autharie
+    environment:
+      AUTHARIE_MCP_API_URL: http://autharie:7777
+
+  # The only door: http://localhost:${MCP_GATEWAY_PORT}/mcp. Its configuration
+  # holds the mcp-gateway client's secret (deploy/local/mcp-gateway.toml.tmpl
+  # is the shape). The directory is mounted, not the file: the gateway starts
+  # without it and loads it when it appears, and picks up every later change.
+  mcp-gateway:
+    build:
+      context: .
+      target: mcp-gateway
+    ports:
+      - "${MCP_GATEWAY_PORT:-9090}:8080"
+    networks:
+      - autharie
+    environment:
+      MCP_GATEWAY_CONFIG: /etc/mcp-gateway/mcp-gateway.toml
+      MCP_GATEWAY_RELOAD_SECS: "3"
+    volumes:
+      - ./deploy/local:/etc/mcp-gateway:ro
+    depends_on:
+      - autharie-mcp
+
+networks:
+  autharie:
+    external: true
+    name: ${AUTHARIE_NETWORK:-autharie_autharie}

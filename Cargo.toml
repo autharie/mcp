@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = [
+    "apps/autharie-mcp",
+    "apps/ferriskey-mcp",
+    "apps/mcp-gateway",
+]
+
+[workspace.package]
+version = "0.1.0"
+authors = ["nathaelb <pro.nathaelbonnal@gmail.com>"]
+edition = "2024"
