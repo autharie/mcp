@@ -1,0 +1,16 @@
+image:
+  tag: sha-0000000000000000000000000000000000000000
+config:
+  canonicalUri: https://mcp.autharie.test/mcp
+  issuer: https://iam.autharie.test/api/realms/autharie
+  audience: autharie-realm
+  apiUrl: http://autharie.autharie.svc.cluster.local:3456
+gateway:
+  existingSecret: mcp-gateway
+httpRoute:
+  enabled: true
+  hostnames:
+    - mcp.autharie.test
+  parentRefs:
+    - name: autharie-gateway
+      namespace: gateway

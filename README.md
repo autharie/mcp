@@ -32,9 +32,23 @@ The gateway answers on `http://localhost:9090/mcp` once
 `deploy/local/mcp-gateway.toml` exists (copy `mcp-gateway.toml.tmpl` and set
 the mcp-gateway client's secret).
 
-The realm also needs the gateway's setup: the `mcp-gateway` client's role,
-CIMD and the allowed resource, the resource owner, the token-exchange policy,
-the realm's authorization switched on and a policy letting members call
-Autharie's tools. Until a script for it lives here, it is the "MCP gateway"
-section of `scripts/bootstrap-ferriskey.sh` in the history of
-github.com/autharie/autharie (before commit `dd7490b`).
+The realm also needs the gateway's setup: CIMD and the allowed resource, the
+resource owner, the token-exchange policy, the realm's authorization switched
+on and a policy letting members call Autharie's tools. `scripts/setup-realm.sh`
+does it (see its header); the `mcp-gateway` client, its role and the
+`<realm>-realm` client must exist first.
+
+## Deploy
+
+`charts/autharie-mcp` deploys the gateway and `autharie-mcp` behind it. The
+gateway is the only part to expose: `httpRoute` sends a whole hostname to it,
+and it answers the MCP endpoint, its protected resource metadata, and 404 to
+the rest. `ci/values.yaml` shows the values it cannot run without.
+
+1. Create the clients and the role (Terraform, in the infra repository).
+2. Put the `mcp-gateway` client secret in a Secret, named by
+   `gateway.existingSecret`.
+3. Run `scripts/setup-realm.sh`. `TOOLS=read-only`, the default, lets members
+   call only the tools marked read-only.
+4. Install the chart, with `image.tag` pinned to a `sha-<commit>` of this
+   repository.

@@ -1,0 +1,36 @@
+{{- include "autharie-mcp.validate" . }}
+{{- $realm := include "autharie-mcp.realmUrl" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "autharie-mcp.gatewayName" . }}
+  labels:
+    {{- include "autharie-mcp.labels" (dict "root" . "component" "gateway") | nindent 4 }}
+data:
+  # @CLIENT_SECRET@ is replaced by the init container. The secret itself never
+  # reaches this ConfigMap.
+  config.toml.tmpl: |
+    [[upstreams]]
+    canonical_uri = {{ .Values.config.canonicalUri | quote }}
+    issuer = {{ .Values.config.issuer | trimSuffix "/" | quote }}
+    jwks_uri = {{ printf "%s/protocol/openid-connect/certs" $realm | quote }}
+    upstream_url = {{ printf "http://%s:%v/mcp" (include "autharie-mcp.serverName" .) .Values.mcp.port | quote }}
+    server_name = {{ .Values.config.serverName | quote }}
+    scopes_supported = {{ .Values.config.scopesSupported | toJson }}
+
+    [upstreams.access]
+    mode = {{ .Values.config.access.mode | quote }}
+    approved = {{ .Values.config.access.approved | toJson }}
+    blocked = {{ .Values.config.access.blocked | toJson }}
+
+    [upstreams.pdp]
+    evaluation_url = {{ printf "%s/authzen/access/v1/evaluation" $realm | quote }}
+    evaluations_url = {{ printf "%s/authzen/access/v1/evaluations" $realm | quote }}
+    client_id = {{ .Values.gateway.clientId | quote }}
+    client_secret = "@CLIENT_SECRET@"
+
+    [upstreams.exchange]
+    token_url = {{ printf "%s/protocol/openid-connect/token" $realm | quote }}
+    client_id = {{ .Values.gateway.clientId | quote }}
+    client_secret = "@CLIENT_SECRET@"
+    audience = {{ .Values.config.audience | quote }}

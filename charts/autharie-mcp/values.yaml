@@ -1,0 +1,90 @@
+# Both images are built from the same commit of this repository, so one tag
+# names them both. Empty means the chart's appVersion; pin a sha-<commit> tag
+# for anything but a local experiment.
+image:
+  registry: ghcr.io/autharie
+  tag: ''
+  pullPolicy: ''
+
+# Where agents reach the gateway, and what the gateway asks of the realm.
+config:
+  # The MCP endpoint as agents call it. Agents ask the realm for a token whose
+  # audience is exactly this URL, so it must also be in the realm's
+  # allowed_resources (scripts/setup-realm.sh).
+  canonicalUri: ''
+  # The realm's issuer as agents see it, the `iss` of their tokens.
+  issuer: ''
+  # Where the gateway itself reaches the realm (JWKS, AuthZEN, token
+  # exchange). Empty means `issuer`. FerrisKey derives `iss` from the host it
+  # is called on, so a different address here gives exchanged tokens another
+  # `iss`, which the API must then accept too.
+  realmUrl: ''
+  # What the exchanged token is issued for: an audience the API accepts.
+  audience: ''
+  # The name policies match on, `resource.server` in the realm's policies.
+  serverName: autharie
+  scopesSupported: []
+  # The Autharie API as autharie-mcp reaches it, without the public /api
+  # prefix.
+  apiUrl: ''
+  # Which agents may call at all, before any policy: `open` lets every agent
+  # the realm authenticates through, `approval` only those in `approved`.
+  # `blocked` is refused in both modes.
+  access:
+    mode: open
+    approved: []
+    blocked: []
+
+gateway:
+  replicaCount: 1
+  # The realm client the gateway authenticates as, to ask the PDP and to
+  # exchange tokens. It needs the mcp-gateway role and a token-exchange
+  # policy towards `config.audience` (scripts/setup-realm.sh).
+  clientId: mcp-gateway
+  # A Secret holding that client's secret. Required.
+  existingSecret: ''
+  existingSecretKey: client-secret
+  # Writes the configuration file, secret included, before the gateway
+  # starts. The secret never lands in the ConfigMap.
+  initImage: busybox:1.37
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+mcp:
+  replicaCount: 1
+  port: 8081
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# Sends the whole hostname to the gateway: it answers the MCP endpoint and its
+# protected resource metadata, and 404 to anything else.
+httpRoute:
+  enabled: false
+  hostnames: []
+  parentRefs: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

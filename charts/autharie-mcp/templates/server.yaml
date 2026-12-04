@@ -1,0 +1,71 @@
+{{- $name := include "autharie-mcp.serverName" . }}
+# The tool server. Only the gateway calls it: it trusts whatever bearer it is
+# handed and passes it on to the API, which checks it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "autharie-mcp.labels" (dict "root" . "component" "server") | nindent 4 }}
+spec:
+  replicas: {{ .Values.mcp.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "autharie-mcp.selectorLabels" (dict "root" . "component" "server") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "autharie-mcp.labels" (dict "root" . "component" "server") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: server
+          image: {{ include "autharie-mcp.image" (dict "root" . "name" "autharie-mcp") }}
+          imagePullPolicy: {{ include "autharie-mcp.pullPolicy" . }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            - name: AUTHARIE_MCP_LISTEN
+              value: {{ printf "0.0.0.0:%v" .Values.mcp.port | quote }}
+            - name: AUTHARIE_MCP_API_URL
+              value: {{ .Values.config.apiUrl | trimSuffix "/" | quote }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.mcp.port }}
+          livenessProbe:
+            tcpSocket:
+              port: http
+          readinessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "autharie-mcp.labels" (dict "root" . "component" "server") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "autharie-mcp.selectorLabels" (dict "root" . "component" "server") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.mcp.port }}
+      targetPort: http
