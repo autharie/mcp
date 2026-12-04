@@ -1,0 +1,43 @@
+name: chart
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths:
+      - .github/workflows/chart.yaml
+      - charts/**
+
+permissions:
+  contents: read
+
+jobs:
+  chart-lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout
+        uses: actions/checkout@v5
+
+      - name: set up helm
+        uses: azure/setup-helm@v4
+
+      - name: lint
+        run: helm lint charts/autharie-mcp -f charts/autharie-mcp/ci/values.yaml
+
+      # Linting only proves the chart parses. Rendering and validating against
+      # the Kubernetes schemas catches a template that is valid YAML and wrong
+      # Kubernetes.
+      - name: render and validate
+        run: |
+          helm template mcp charts/autharie-mcp \
+            -f charts/autharie-mcp/ci/values.yaml > /tmp/rendered.yaml
+          docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 \
+            -strict -summary -ignore-missing-schemas < /tmp/rendered.yaml
+
+      - name: reject an install that cannot work
+        run: |
+          if helm template mcp charts/autharie-mcp >/dev/null 2>&1; then
+            echo "::error::the chart rendered without its required values"
+            exit 1
+          fi

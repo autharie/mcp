@@ -1,0 +1,8 @@
+apiVersion: v2
+name: autharie-mcp
+description: >-
+  The MCP gateway and the Autharie tool server behind it. Agents reach the
+  Autharie API through the gateway only.
+type: application
+version: 0.1.0
+appVersion: '0.1.0'

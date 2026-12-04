@@ -1,0 +1,116 @@
+{{- $name := include "autharie-mcp.gatewayName" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "autharie-mcp.labels" (dict "root" . "component" "gateway") | nindent 4 }}
+spec:
+  replicas: {{ .Values.gateway.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "autharie-mcp.selectorLabels" (dict "root" . "component" "gateway") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "autharie-mcp.labels" (dict "root" . "component" "gateway") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/gateway-configmap.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      initContainers:
+        - name: render-config
+          image: {{ .Values.gateway.initImage }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          command:
+            - sh
+            - -c
+            - |
+              awk '{
+                while ((i = index($0, "@CLIENT_SECRET@")) > 0)
+                  $0 = substr($0, 1, i - 1) ENVIRON["CLIENT_SECRET"] substr($0, i + 15)
+                print
+              }' /template/config.toml.tmpl > /config/config.toml
+          env:
+            - name: CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.gateway.existingSecret }}
+                  key: {{ .Values.gateway.existingSecretKey }}
+          volumeMounts:
+            - name: template
+              mountPath: /template
+              readOnly: true
+            - name: config
+              mountPath: /config
+          resources:
+            {{- toYaml .Values.gateway.resources | nindent 12 }}
+      containers:
+        - name: gateway
+          image: {{ include "autharie-mcp.image" (dict "root" . "name" "autharie-mcp-gateway") }}
+          imagePullPolicy: {{ include "autharie-mcp.pullPolicy" . }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            - name: MCP_GATEWAY_CONFIG
+              value: /config/config.toml
+            - name: MCP_GATEWAY_LISTEN
+              value: 0.0.0.0:8080
+            # The file is written once per pod; a new secret or configuration
+            # rolls the pods instead.
+            - name: MCP_GATEWAY_RELOAD_SECS
+              value: "3600"
+          ports:
+            - name: http
+              containerPort: 8080
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            {{- toYaml .Values.gateway.resources | nindent 12 }}
+      volumes:
+        - name: template
+          configMap:
+            name: {{ $name }}
+        - name: config
+          emptyDir:
+            medium: Memory
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "autharie-mcp.labels" (dict "root" . "component" "gateway") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "autharie-mcp.selectorLabels" (dict "root" . "component" "gateway") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
