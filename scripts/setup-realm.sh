@@ -126,7 +126,7 @@ echo "✅ authorization on"
 # Without a policy every tool is denied. Created once; edit it in FerrisKey's
 # console afterwards, or delete it and run this again.
 EXISTING=$(call "listing policies" GET "/authz/policies?managed_by=${MANAGED_BY}" \
-    | jq -r --arg n "${POLICY_NAME}" '(.data // .)[]? | select(.name == $n) | .id' | head -1)
+    | jq -r --arg n "${POLICY_NAME}" '(if type == "array" then . else .data end)[]? | select(.name == $n) | .id' | head -1)
 if [ -z "${EXISTING}" ]; then
     call "creating the ${POLICY_NAME} policy" POST "/authz/policies?managed_by=${MANAGED_BY}" \
         "$(jq -nc --arg n "${POLICY_NAME}" --arg d "${POLICY_DESCRIPTION}" --arg src "${POLICY_SOURCE}" \
@@ -137,7 +137,7 @@ else
 fi
 
 OTHER=$(call "listing policies" GET "/authz/policies?managed_by=${MANAGED_BY}" \
-    | jq -r --arg n "${POLICY_NAME}" '(.data // .)[]? | select(.name != $n) | .name')
+    | jq -r --arg n "${POLICY_NAME}" '(if type == "array" then . else .data end)[]? | select(.name != $n) | .name')
 if [ -n "${OTHER}" ]; then
     echo "⚠️  other policies from this script are still on: ${OTHER//$'\n'/, }" >&2
 fi
