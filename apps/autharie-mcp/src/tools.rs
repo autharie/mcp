@@ -1,18 +1,20 @@
 use chrono::{Duration, SecondsFormat, Utc};
-use http::request::Parts;
 use rmcp::{
     ServerHandler,
-    handler::server::{router::tool::ToolRouter, tool::Extension, wrapper::Parameters},
-    model::{CallToolResult, ContentBlock, ServerCapabilities, ServerConfig},
+    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
+    model::{CallToolResult, ContentBlock, Extensions, ServerCapabilities, ServerConfig},
     schemars, tool, tool_handler, tool_router,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::api::{ApiClient, Fault};
+use crate::{
+    api::{ApiClient, Fault},
+    token::TokenSource,
+};
 
-pub const TOOL_NAMES: [&str; 10] = [
+pub const TOOL_NAMES: [&str; 14] = [
     "list_organisations",
     "list_deployments",
     "get_deployment",
@@ -23,6 +25,10 @@ pub const TOOL_NAMES: [&str; 10] = [
     "list_webhooks",
     "create_webhook",
     "delete_webhook",
+    "search_operations",
+    "describe_operation",
+    "call_read",
+    "call_write",
 ];
 
 const COUNTER_METRICS: [&str; 3] = ["requests", "token_events", "logins"];
@@ -191,15 +197,21 @@ pub struct DeleteWebhookArgs {
 
 #[derive(Clone)]
 pub struct AutharieTools {
-    api: ApiClient,
+    pub(crate) api: ApiClient,
+    pub(crate) tokens: TokenSource,
     tool_router: ToolRouter<Self>,
 }
 
 impl AutharieTools {
     pub fn new(api: ApiClient) -> Self {
+        Self::with_tokens(api, TokenSource::Forwarded)
+    }
+
+    pub fn with_tokens(api: ApiClient, tokens: TokenSource) -> Self {
         Self {
             api,
-            tool_router: Self::tool_router(),
+            tokens,
+            tool_router: Self::tool_router() + Self::operation_router(),
         }
     }
 
@@ -212,25 +224,11 @@ impl AutharieTools {
     }
 }
 
-pub fn bearer(parts: &Parts) -> Option<&str> {
-    let header = parts
-        .headers
-        .get(http::header::AUTHORIZATION)?
-        .to_str()
-        .ok()?;
-    let (scheme, token) = header.split_once(' ')?;
-    (scheme.eq_ignore_ascii_case("bearer") && !token.trim().is_empty()).then_some(token.trim())
-}
-
-fn token(parts: &Parts) -> Result<&str, Fault> {
-    bearer(parts).ok_or_else(|| Fault::new("access token missing"))
-}
-
 fn id(label: &str, value: &str) -> Result<Uuid, Fault> {
     Uuid::parse_str(value.trim()).map_err(|_| Fault::new(format!("{label} must be a UUID")))
 }
 
-fn finish(outcome: Result<Value, Fault>) -> CallToolResult {
+pub(crate) fn finish(outcome: Result<Value, Fault>) -> CallToolResult {
     match outcome {
         Ok(value) => CallToolResult::success(vec![ContentBlock::text(value.to_string())]),
         Err(fault) => CallToolResult::error(vec![ContentBlock::text(fault.to_string())]),
@@ -267,11 +265,15 @@ impl AutharieTools {
         description = "List the organisations the caller belongs to. Returns each organisation's id and name; the id is the organisation_id argument of every other tool.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
-    async fn list_organisations(&self, Extension(parts): Extension<Parts>) -> CallToolResult {
+    async fn list_organisations(&self, extensions: Extensions) -> CallToolResult {
         finish(
             async {
                 self.api
-                    .get(token(&parts)?, "users/@me/organisations", &[])
+                    .get(
+                        &self.tokens.token(&extensions).await?,
+                        "users/@me/organisations",
+                        &[],
+                    )
                     .await
             }
             .await,
@@ -285,14 +287,14 @@ impl AutharieTools {
     async fn list_deployments(
         &self,
         Parameters(args): Parameters<OrganisationArgs>,
-        Extension(parts): Extension<Parts>,
+        extensions: Extensions,
     ) -> CallToolResult {
         finish(
             async {
                 let organisation = id("organisation_id", &args.organisation_id)?;
                 self.api
                     .get(
-                        token(&parts)?,
+                        &self.tokens.token(&extensions).await?,
                         &format!("organisations/{organisation}/deployments"),
                         &[],
                     )
@@ -309,11 +311,12 @@ impl AutharieTools {
     async fn get_deployment(
         &self,
         Parameters(args): Parameters<GetDeploymentArgs>,
-        Extension(parts): Extension<Parts>,
+        extensions: Extensions,
     ) -> CallToolResult {
         finish(
             async {
-                let token = token(&parts)?;
+                let token = self.tokens.token(&extensions).await?;
+                let token = token.as_str();
                 let organisation = id("organisation_id", &args.organisation_id)?;
                 let deployment = id("deployment_id", &args.deployment_id)?;
                 let days = args
@@ -365,11 +368,12 @@ impl AutharieTools {
     async fn get_recent_logs(
         &self,
         Parameters(args): Parameters<RecentLogsArgs>,
-        Extension(parts): Extension<Parts>,
+        extensions: Extensions,
     ) -> CallToolResult {
         finish(
             async {
-                let token = token(&parts)?;
+                let token = self.tokens.token(&extensions).await?;
+                let token = token.as_str();
                 let organisation = id("organisation_id", &args.organisation_id)?;
                 let deployment = id("deployment_id", &args.deployment_id)?;
                 let minutes = args.minutes.unwrap_or(DEFAULT_LOG_MINUTES);
@@ -411,7 +415,7 @@ impl AutharieTools {
     async fn list_backups(
         &self,
         Parameters(args): Parameters<DeploymentArgs>,
-        Extension(parts): Extension<Parts>,
+        extensions: Extensions,
     ) -> CallToolResult {
         finish(
             async {
@@ -419,7 +423,7 @@ impl AutharieTools {
                 let deployment = id("deployment_id", &args.deployment_id)?;
                 self.api
                     .get(
-                        token(&parts)?,
+                        &self.tokens.token(&extensions).await?,
                         &format!("organisations/{organisation}/deployments/{deployment}/backups"),
                         &[],
                     )
@@ -441,7 +445,7 @@ impl AutharieTools {
     async fn create_deployment(
         &self,
         Parameters(args): Parameters<CreateDeploymentArgs>,
-        Extension(parts): Extension<Parts>,
+        extensions: Extensions,
     ) -> CallToolResult {
         finish(
             async {
@@ -458,7 +462,7 @@ impl AutharieTools {
                 }
                 self.api
                     .post(
-                        token(&parts)?,
+                        &self.tokens.token(&extensions).await?,
                         &format!("organisations/{organisation}/deployments"),
                         &body,
                     )
@@ -480,7 +484,7 @@ impl AutharieTools {
     async fn upgrade_deployment(
         &self,
         Parameters(args): Parameters<UpgradeDeploymentArgs>,
-        Extension(parts): Extension<Parts>,
+        extensions: Extensions,
     ) -> CallToolResult {
         finish(
             async {
@@ -488,7 +492,7 @@ impl AutharieTools {
                 let deployment = id("deployment_id", &args.deployment_id)?;
                 self.api
                     .post(
-                        token(&parts)?,
+                        &self.tokens.token(&extensions).await?,
                         &format!("organisations/{organisation}/deployments/{deployment}/upgrade"),
                         &json!({"version": args.version}),
                     )
@@ -505,7 +509,7 @@ impl AutharieTools {
     async fn list_webhooks(
         &self,
         Parameters(args): Parameters<DeploymentArgs>,
-        Extension(parts): Extension<Parts>,
+        extensions: Extensions,
     ) -> CallToolResult {
         finish(
             async {
@@ -513,7 +517,7 @@ impl AutharieTools {
                 let deployment = id("deployment_id", &args.deployment_id)?;
                 self.api
                     .get(
-                        token(&parts)?,
+                        &self.tokens.token(&extensions).await?,
                         &format!("organisations/{organisation}/deployments/{deployment}/webhooks"),
                         &[],
                     )
@@ -535,7 +539,7 @@ impl AutharieTools {
     async fn create_webhook(
         &self,
         Parameters(args): Parameters<CreateWebhookArgs>,
-        Extension(parts): Extension<Parts>,
+        extensions: Extensions,
     ) -> CallToolResult {
         finish(
             async {
@@ -552,7 +556,7 @@ impl AutharieTools {
                 }
                 self.api
                     .post(
-                        token(&parts)?,
+                        &self.tokens.token(&extensions).await?,
                         &format!("organisations/{organisation}/deployments/{deployment}/webhooks"),
                         &body,
                     )
@@ -574,7 +578,7 @@ impl AutharieTools {
     async fn delete_webhook(
         &self,
         Parameters(args): Parameters<DeleteWebhookArgs>,
-        Extension(parts): Extension<Parts>,
+        extensions: Extensions,
     ) -> CallToolResult {
         finish(
             async {
@@ -583,7 +587,7 @@ impl AutharieTools {
                 let webhook = id("webhook_id", &args.webhook_id)?;
                 self.api
                     .delete(
-                        token(&parts)?,
+                        &self.tokens.token(&extensions).await?,
                         &format!(
                             "organisations/{organisation}/deployments/{deployment}/webhooks/{webhook}"
                         ),
