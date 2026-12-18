@@ -10,10 +10,7 @@ use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
 };
 
-use crate::{
-    api::ApiClient,
-    tools::{AutharieTools, bearer},
-};
+use crate::{api::ApiClient, token::bearer, tools::AutharieTools};
 
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 
