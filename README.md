@@ -52,3 +52,7 @@ the rest. `ci/values.yaml` shows the values it cannot run without.
    call only the tools marked read-only.
 4. Install the chart, with `image.tag` pinned to a `sha-<commit>` of this
    repository.
+
+## License
+
+AGPL-3.0-only. See [LICENSE](LICENSE).
